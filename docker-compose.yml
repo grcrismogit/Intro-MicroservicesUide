@@ -1,0 +1,53 @@
+services:
+  users-api:                       # Python + SQLite (users.db)
+    build: ./users-api-python
+    container_name: users-api
+    ports:
+      - "8000:8000"
+    environment:
+      DB_PATH: /data/users.db
+    volumes:
+      - users_data:/data
+    restart: unless-stopped
+
+  auth-api:                        # Java + SQLite (auth.db)
+    build: ./auth-api-java
+    container_name: auth-api
+    ports:
+      - "8001:8001"
+    environment:
+      DB_PATH: /data/auth.db
+    volumes:
+      - auth_data:/data
+    restart: unless-stopped
+
+  orders-api:                      # Go + SQLite (orders.db)
+    build: ./orders-api-go
+    container_name: orders-api
+    ports:
+      - "8002:8002"
+    environment:
+      DB_PATH: /data/orders.db
+      PORT: "8002"
+    volumes:
+      - orders_data:/data
+    restart: unless-stopped
+
+  products-api:                    # JavaScript + SQLite (products.db)
+    build: ./products-api-js
+    container_name: products-api
+    ports:
+      - "8003:8003"
+    environment:
+      DB_PATH: /data/products.db
+      PORT: "8003"
+    volumes:
+      - products_data:/data
+    restart: unless-stopped
+
+# Un volumen por microservicio: ningún servicio comparte su base de datos
+volumes:
+  users_data:
+  auth_data:
+  orders_data:
+  products_data:

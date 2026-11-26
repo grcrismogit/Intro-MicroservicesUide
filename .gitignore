@@ -1,0 +1,7 @@
+# Bases de datos creadas al ejecutar en local (en Docker viven en volúmenes)
+*.db
+
+# Dependencias y compilados
+node_modules/
+target/
+__pycache__/
