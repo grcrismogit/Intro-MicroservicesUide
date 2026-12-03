@@ -1,38 +1,15 @@
 import hashlib
 import os
-import sqlite3
-from contextlib import asynccontextmanager, contextmanager
+from contextlib import asynccontextmanager
 from typing import Optional
 
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
-DB_PATH = os.getenv("DB_PATH", "users.db")
+from db import EmailAlreadyExists, build_repo
 
-
-@contextmanager
-def get_db():
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
-    try:
-        yield conn
-        conn.commit()
-    finally:
-        conn.close()
-
-
-def init_db():
-    os.makedirs(os.path.dirname(DB_PATH) or ".", exist_ok=True)
-    with get_db() as db:
-        db.execute(
-            """CREATE TABLE IF NOT EXISTS users (
-                id            INTEGER PRIMARY KEY AUTOINCREMENT,
-                name          TEXT NOT NULL,
-                email         TEXT NOT NULL UNIQUE,
-                password_hash TEXT NOT NULL,
-                created_at    TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-            )"""
-        )
+# SQLite en local o DynamoDB en AWS, según DB_ENGINE (ver db.py)
+repo = build_repo()
 
 
 def hash_password(password: str) -> str:
@@ -42,12 +19,12 @@ def hash_password(password: str) -> str:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    init_db()
-    print(f"Base de datos lista en {DB_PATH}")
+    repo.init()
+    print(f"Base de datos lista: {repo.description}", flush=True)
     yield
 
 
-app = FastAPI(title="Users API (Python + SQLite)", lifespan=lifespan)
+app = FastAPI(title="Users API (Python + SQLite/DynamoDB)", lifespan=lifespan)
 
 
 class UserCreate(BaseModel):
@@ -62,67 +39,58 @@ class UserUpdate(BaseModel):
     password: Optional[str] = None
 
 
-COLUMNS = "id, name, email, created_at"  # nunca se devuelve el hash de la contraseña
-
-
 @app.get("/health")
 def health():
-    return {"service": "users-api", "lang": "python", "db": DB_PATH, "status": "ok"}
+    return {
+        "service": "users-api",
+        "lang": "python",
+        "engine": os.getenv("DB_ENGINE", "sqlite"),
+        "db": repo.description,
+        "status": "ok",
+    }
 
 
 @app.post("/users", status_code=201)
 def create_user(user: UserCreate):
-    with get_db() as db:
-        try:
-            cur = db.execute(
-                "INSERT INTO users (name, email, password_hash) VALUES (?, ?, ?)",
-                (user.name, user.email, hash_password(user.password)),
-            )
-        except sqlite3.IntegrityError:
-            raise HTTPException(409, "El email ya está registrado")
-        row = db.execute(f"SELECT {COLUMNS} FROM users WHERE id = ?", (cur.lastrowid,)).fetchone()
-    return dict(row)
+    try:
+        return repo.create(user.name, user.email, hash_password(user.password))
+    except EmailAlreadyExists:
+        raise HTTPException(409, "El email ya está registrado")
 
 
 @app.get("/users")
 def list_users():
-    with get_db() as db:
-        rows = db.execute(f"SELECT {COLUMNS} FROM users ORDER BY id").fetchall()
-    return [dict(r) for r in rows]
+    return repo.list()
 
 
 @app.get("/users/{user_id}")
 def get_user(user_id: int):
-    with get_db() as db:
-        row = db.execute(f"SELECT {COLUMNS} FROM users WHERE id = ?", (user_id,)).fetchone()
-    if not row:
+    user = repo.get(user_id)
+    if not user:
         raise HTTPException(404, "Usuario no encontrado")
-    return dict(row)
+    return user
 
 
 @app.put("/users/{user_id}")
 def update_user(user_id: int, data: UserUpdate):
     get_user(user_id)  # 404 si no existe
-    fields, values = [], []
+    fields = {}
     if data.name is not None:
-        fields.append("name = ?"); values.append(data.name)
+        fields["name"] = data.name
     if data.email is not None:
-        fields.append("email = ?"); values.append(data.email)
+        fields["email"] = data.email
     if data.password is not None:
-        fields.append("password_hash = ?"); values.append(hash_password(data.password))
+        fields["password_hash"] = hash_password(data.password)
     if not fields:
         raise HTTPException(400, "No se envió ningún campo para actualizar")
-    with get_db() as db:
-        try:
-            db.execute(f"UPDATE users SET {', '.join(fields)} WHERE id = ?", (*values, user_id))
-        except sqlite3.IntegrityError:
-            raise HTTPException(409, "El email ya está registrado")
-    return get_user(user_id)
+    try:
+        return repo.update(user_id, fields)
+    except EmailAlreadyExists:
+        raise HTTPException(409, "El email ya está registrado")
 
 
 @app.delete("/users/{user_id}")
 def delete_user(user_id: int):
-    get_user(user_id)
-    with get_db() as db:
-        db.execute("DELETE FROM users WHERE id = ?", (user_id,))
+    if not repo.delete(user_id):
+        raise HTTPException(404, "Usuario no encontrado")
     return {"message": f"Usuario {user_id} eliminado"}

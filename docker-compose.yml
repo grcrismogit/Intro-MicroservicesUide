@@ -1,3 +1,5 @@
+# Entorno LOCAL: cada API usa su propio SQLite dentro de su propio volumen.
+# En AWS las mismas imágenes corren con DB_ENGINE=dynamodb (ver aws/task-definitions).
 services:
   users-api:                       # Python + SQLite (users.db)
     build: ./users-api-python
@@ -5,6 +7,7 @@ services:
     ports:
       - "8000:8000"
     environment:
+      DB_ENGINE: sqlite            # en AWS (ECS) se usa dynamodb
       DB_PATH: /data/users.db
     volumes:
       - users_data:/data
@@ -16,6 +19,7 @@ services:
     ports:
       - "8001:8001"
     environment:
+      DB_ENGINE: sqlite            # en AWS (ECS) se usa dynamodb
       DB_PATH: /data/auth.db
     volumes:
       - auth_data:/data
@@ -27,6 +31,7 @@ services:
     ports:
       - "8002:8002"
     environment:
+      DB_ENGINE: sqlite            # en AWS (ECS) se usa dynamodb
       DB_PATH: /data/orders.db
       PORT: "8002"
     volumes:
@@ -39,6 +44,7 @@ services:
     ports:
       - "8003:8003"
     environment:
+      DB_ENGINE: sqlite            # en AWS (ECS) se usa dynamodb
       DB_PATH: /data/products.db
       PORT: "8003"
     volumes:

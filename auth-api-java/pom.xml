@@ -17,7 +17,21 @@
 
     <properties>
         <java.version>21</java.version>
+        <aws.sdk.version>2.29.29</aws.sdk.version>
     </properties>
+
+    <!-- Versiones alineadas de todos los módulos del AWS SDK v2 -->
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>software.amazon.awssdk</groupId>
+                <artifactId>bom</artifactId>
+                <version>${aws.sdk.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
 
     <dependencies>
         <dependency>
@@ -32,6 +46,11 @@
             <groupId>org.xerial</groupId>
             <artifactId>sqlite-jdbc</artifactId>
             <version>3.47.0.0</version>
+        </dependency>
+        <!-- Cliente de DynamoDB (se usa cuando DB_ENGINE=dynamodb) -->
+        <dependency>
+            <groupId>software.amazon.awssdk</groupId>
+            <artifactId>dynamodb</artifactId>
         </dependency>
     </dependencies>
 

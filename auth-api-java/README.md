@@ -23,3 +23,16 @@ docker logs auth-api
 ```
 
 Sin Docker (con Java 21 y Maven): `mvn spring-boot:run`.
+
+## Base de datos: SQLite o DynamoDB
+
+La misma imagen sirve para los dos entornos. Se elige con `DB_ENGINE`:
+
+```powershell
+# Local (por defecto): SQLite en /data
+docker run -d -p 8001:8001 -v datos:/data auth-api
+# AWS: DynamoDB (en ECS las credenciales salen del rol IAM de la tarea)
+docker run -d -p 8001:8001 -e DB_ENGINE=dynamodb -e DYNAMODB_TABLE=auth_table -e AWS_REGION=us-east-1 auth-api
+```
+
+Ver el README principal para la tabla de variables y el despliegue en ECS Fargate.

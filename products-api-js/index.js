@@ -1,80 +1,69 @@
-const fs = require('fs');
-const path = require('path');
 const express = require('express');
-const Database = require('better-sqlite3');
+const { buildRepo } = require('./db');
 
 const PORT = process.env.PORT || 8003;
-const DB_PATH = process.env.DB_PATH || 'products.db';
+const ENGINE = process.env.DB_ENGINE || 'sqlite';
 
-// ---------- Base de datos SQLite ----------
-fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
-const db = new Database(DB_PATH);
-db.exec(`
-  CREATE TABLE IF NOT EXISTS products (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    name        TEXT    NOT NULL,
-    description TEXT    NOT NULL DEFAULT '',
-    price       REAL    NOT NULL,
-    stock       INTEGER NOT NULL DEFAULT 0,
-    created_at  TEXT    NOT NULL DEFAULT CURRENT_TIMESTAMP
-  )
-`);
-
-const findById = db.prepare('SELECT * FROM products WHERE id = ?');
+// SQLite en local o DynamoDB en AWS, según DB_ENGINE (ver db.js)
+const repo = buildRepo();
 
 // ---------- API ----------
 const app = express();
 app.use(express.json());
 
+// Express 4 no captura errores de funciones async: este envoltorio los pasa al manejador de errores
+const h = (fn) => (req, res, next) => fn(req, res, next).catch(next);
+
 app.get('/health', (req, res) => {
-  res.json({ service: 'products-api', lang: 'javascript', db: DB_PATH, status: 'ok' });
+  res.json({ service: 'products-api', lang: 'javascript', engine: ENGINE, db: repo.description, status: 'ok' });
 });
 
 // Registrar producto
-app.post('/products', (req, res) => {
+app.post('/products', h(async (req, res) => {
   const { name, description = '', price, stock = 0 } = req.body;
   if (!name || typeof price !== 'number') {
     return res.status(400).json({ error: 'Se requiere name y price (número)' });
   }
-  const info = db
-    .prepare('INSERT INTO products (name, description, price, stock) VALUES (?, ?, ?, ?)')
-    .run(name, description, price, stock);
-  res.status(201).json(findById.get(info.lastInsertRowid));
-});
+  res.status(201).json(await repo.create({ name, description, price, stock }));
+}));
 
 // Listar productos
-app.get('/products', (req, res) => {
-  res.json(db.prepare('SELECT * FROM products ORDER BY id').all());
-});
+app.get('/products', h(async (req, res) => {
+  res.json(await repo.list());
+}));
 
 // Consultar por ID
-app.get('/products/:id', (req, res) => {
-  const product = findById.get(req.params.id);
+app.get('/products/:id', h(async (req, res) => {
+  const product = await repo.get(req.params.id);
   if (!product) return res.status(404).json({ error: 'Producto no encontrado' });
   res.json(product);
-});
+}));
 
 // Actualizar (solo los campos enviados)
-app.put('/products/:id', (req, res) => {
-  const current = findById.get(req.params.id);
+app.put('/products/:id', h(async (req, res) => {
+  const current = await repo.get(req.params.id);
   if (!current) return res.status(404).json({ error: 'Producto no encontrado' });
 
-  const updated = { ...current, ...req.body };
-  db.prepare('UPDATE products SET name = ?, description = ?, price = ?, stock = ? WHERE id = ?').run(
-    updated.name,
-    updated.description,
-    updated.price,
-    updated.stock,
-    req.params.id
-  );
-  res.json(findById.get(req.params.id));
-});
+  const { name, description, price, stock } = { ...current, ...req.body };
+  res.json(await repo.update(req.params.id, { name, description, price, stock }));
+}));
 
 // Eliminar
-app.delete('/products/:id', (req, res) => {
-  const info = db.prepare('DELETE FROM products WHERE id = ?').run(req.params.id);
-  if (info.changes === 0) return res.status(404).json({ error: 'Producto no encontrado' });
+app.delete('/products/:id', h(async (req, res) => {
+  if (!(await repo.remove(req.params.id))) return res.status(404).json({ error: 'Producto no encontrado' });
   res.json({ message: `Producto ${req.params.id} eliminado` });
+}));
+
+// Errores inesperados (por ejemplo, sin permisos sobre la tabla): se registran en CloudWatch
+app.use((err, req, res, next) => {
+  console.error(err);
+  res.status(500).json({ error: err.message });
 });
 
-app.listen(PORT, () => console.log(`Products API escuchando en :${PORT} (db: ${DB_PATH})`));
+repo
+  .init()
+  .then(() => app.listen(PORT, () => console.log(`Products API escuchando en :${PORT} (${repo.description})`)))
+  .catch((err) => {
+    console.error('No se pudo conectar a la base de datos:', err);
+    process.exit(1);
+  });

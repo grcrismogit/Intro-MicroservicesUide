@@ -24,3 +24,16 @@ docker logs orders-api
 ```
 
 Sin Docker (con Go 1.23): `go mod tidy` y `go run .`
+
+## Base de datos: SQLite o DynamoDB
+
+La misma imagen sirve para los dos entornos. Se elige con `DB_ENGINE`:
+
+```powershell
+# Local (por defecto): SQLite en /data
+docker run -d -p 8002:8002 -v datos:/data orders-api
+# AWS: DynamoDB (en ECS las credenciales salen del rol IAM de la tarea)
+docker run -d -p 8002:8002 -e DB_ENGINE=dynamodb -e DYNAMODB_TABLE=orders_table -e AWS_REGION=us-east-1 orders-api
+```
+
+Ver el README principal para la tabla de variables y el despliegue en ECS Fargate.

@@ -24,3 +24,16 @@ docker logs users-api
 ```
 
 Sin Docker: `pip install -r requirements.txt` y `uvicorn main:app --port 8000`.
+
+## Base de datos: SQLite o DynamoDB
+
+La misma imagen sirve para los dos entornos. Se elige con `DB_ENGINE`:
+
+```powershell
+# Local (por defecto): SQLite en /data
+docker run -d -p 8000:8000 -v datos:/data users-api
+# AWS: DynamoDB (en ECS las credenciales salen del rol IAM de la tarea)
+docker run -d -p 8000:8000 -e DB_ENGINE=dynamodb -e DYNAMODB_TABLE=users_table -e AWS_REGION=us-east-1 users-api
+```
+
+Ver el README principal para la tabla de variables y el despliegue en ECS Fargate.

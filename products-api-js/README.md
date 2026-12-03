@@ -24,3 +24,16 @@ docker logs products-api
 ```
 
 Sin Docker (con Node 20): `npm install` y `npm start`.
+
+## Base de datos: SQLite o DynamoDB
+
+La misma imagen sirve para los dos entornos. Se elige con `DB_ENGINE`:
+
+```powershell
+# Local (por defecto): SQLite en /data
+docker run -d -p 8003:8003 -v datos:/data products-api
+# AWS: DynamoDB (en ECS las credenciales salen del rol IAM de la tarea)
+docker run -d -p 8003:8003 -e DB_ENGINE=dynamodb -e DYNAMODB_TABLE=products_table -e AWS_REGION=us-east-1 products-api
+```
+
+Ver el README principal para la tabla de variables y el despliegue en ECS Fargate.
